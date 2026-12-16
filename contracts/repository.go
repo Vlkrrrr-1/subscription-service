@@ -53,6 +53,10 @@ type SubscriptionRepository interface {
 	// current status using optimistic locking: it fails with
 	// domain.ErrConcurrentModification if the stored version differs
 	// from the one the aggregate was loaded with.
+	//
+	// An aggregate is single-use per unit of work: a successful Apply
+	// bumps the stored version, so the in-memory instance is stale
+	// afterwards — reload it before preparing further mutations.
 	UpdateStatus(sub *domain.Subscription) (Mutation, error)
 
 	// OutboxInsert returns mutations that append the given domain
