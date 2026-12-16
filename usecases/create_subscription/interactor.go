@@ -25,8 +25,8 @@ var ErrCustomerValidationUnavailable = errors.New("customer validation unavailab
 //
 // PriceCents is accepted from the caller only because plan management is
 // outside this bounded context; in a real system the price must be
-// resolved from PlanID server-side, never trusted from a client (see
-// REVIEW.md).
+// resolved from PlanID server-side, never trusted from a client
+// (REVIEW.md, Issue 17).
 type Request struct {
 	CustomerID string
 	PlanID     string

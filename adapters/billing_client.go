@@ -32,8 +32,8 @@ type HTTPBillingClient struct {
 var _ contracts.BillingClient = (*HTTPBillingClient)(nil)
 
 // NewHTTPBillingClient builds a client for the given base URL (e.g.
-// "https://api.billing.com"). The base URL is injected — hardcoding
-// endpoints in business flow was one of the original sins.
+// "https://api.billing.com"). The base URL is injected — the original
+// code hardcoded it inside business flow.
 func NewHTTPBillingClient(client *http.Client, baseURL string) *HTTPBillingClient {
 	switch {
 	case client == nil:

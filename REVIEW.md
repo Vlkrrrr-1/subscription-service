@@ -1,12 +1,9 @@
 # Code Review — Subscription Service (junior submission)
 
-Issues are grouped by category. Severity: **CRITICAL** (money, data or
-availability is at risk, or the rubric's core architecture is violated)
-/ **WARNING** (works today, hurts tomorrow).
-
-A meta-observation first: the minimums in the task (4+3+2+1+2) add up to
-12, but the listing contains substantially more than that — the issues
-below are the ones I can defend, each tied to specific code.
+Issues are grouped by category, each tied to specific code in the
+listing. Severity: **CRITICAL** (money, data or availability is at
+risk, or the core architecture is violated) / **WARNING** (works today,
+hurts tomorrow).
 
 ---
 
@@ -95,9 +92,9 @@ below are the ones I can defend, each tied to specific code.
   `CancelSubscription` — in the service, not in the domain object.
 - Why it matters: a rule enforced in one caller is a rule every other
   caller can forget. Tomorrow's bulk-cancel job or admin endpoint will
-  double-cancel (and, combined with Issue 15, double-refund). The check
-  belongs inside `Subscription.Cancel()`, which returns a domain error —
-  then no path around it exists.
+  double-cancel (and, combined with Issues 13 and 21, double-refund).
+  The check belongs inside `Subscription.Cancel()`, which returns a
+  domain error — then no path around it exists.
 
 ## Issue 8: Status is magic strings
 - Category: Domain Purity
@@ -220,11 +217,25 @@ below are the ones I can defend, each tied to specific code.
   rounding direction must be explicit, deterministic, and decided with
   finance.
 
+## Issue 17: The price is trusted from the client request
+- Category: Money Handling
+- Severity: CRITICAL
+- Problem: `CreateSubscription` copies `req.Price` straight into the new
+  subscription. The price arrives as caller input instead of being a
+  property of the plan.
+- Why it matters: any caller can subscribe to any plan at any price —
+  a premium plan for one cent is a single crafted request away. The
+  price must be resolved server-side from `PlanID`; at most the request
+  may carry the price the customer *saw*, to detect mid-flight plan
+  changes. (Plan management sits outside this bounded context, so the
+  redesign documents this rule at the `Request` type rather than
+  implementing a plan lookup.)
+
 ---
 
 ## Testability
 
-## Issue 17: The service cannot be unit tested at all
+## Issue 18: The service cannot be unit tested at all
 - Category: Testability
 - Severity: CRITICAL
 - Problem: dependencies are concrete (`*sql.DB`, `*http.Client` with
@@ -236,7 +247,7 @@ below are the ones I can defend, each tied to specific code.
   of depending on ports (`Repository`, `BillingClient`, `Committer`)
   that a test can fake in five lines.
 
-## Issue 18: Hidden nondeterminism — time and ids are created inline
+## Issue 19: Hidden nondeterminism — time and ids are created inline
 - Category: Testability
 - Severity: WARNING
 - Problem: `time.Now()`, `time.Since(...)` and `uuid.New()` are called
@@ -251,7 +262,7 @@ below are the ones I can defend, each tied to specific code.
 
 ## Data Consistency
 
-## Issue 19: Refund is sent before the state change, with no transaction
+## Issue 20: Refund is sent before the state change, with no transaction
 - Category: Data Consistency
 - Severity: CRITICAL
 - Problem: order of operations in `CancelSubscription`: ① POST /refund
@@ -265,7 +276,7 @@ below are the ones I can defend, each tied to specific code.
   deliver the refund asynchronously from the outbox with retries
   (ANSWERS.md Q1/Q2).
 
-## Issue 20: Nothing is idempotent
+## Issue 21: Nothing is idempotent
 - Category: Data Consistency
 - Severity: CRITICAL
 - Problem: a retried create (client retry, proxy timeout, double click)
@@ -279,7 +290,7 @@ below are the ones I can defend, each tied to specific code.
   creation needs a client-supplied idempotency token or a uniqueness
   rule.
 
-## Issue 21: Validation is check-then-act with no guarantees (TOCTOU)
+## Issue 22: Validation is check-then-act with no guarantees (TOCTOU)
 - Category: Data Consistency
 - Severity: WARNING
 - Problem: the customer is validated at T1 over HTTP, the INSERT runs at
@@ -291,7 +302,7 @@ below are the ones I can defend, each tied to specific code.
   fully closing it needs provider support (reserve/confirm), which is a
   trade-off to document, not silently ignore.
 
-## Issue 22: Fragile SQL — `SELECT *` with positional Scan, `INSERT` without columns
+## Issue 23: Fragile SQL — `SELECT *` with positional Scan, `INSERT` without columns
 - Category: Data Consistency
 - Severity: WARNING
 - Problem: `SELECT * FROM subscriptions` is scanned positionally into
@@ -303,7 +314,7 @@ below are the ones I can defend, each tied to specific code.
   quiet data corruption. Explicit column lists cost nothing and remove
   the failure mode entirely.
 
-## Issue 23: No timeout on the HTTP client
+## Issue 24: No timeout on the HTTP client
 - Category: Data Consistency
 - Severity: WARNING
 - Problem: `http.Client` is used as-is; neither the client nor the
@@ -324,14 +335,32 @@ below are the ones I can defend, each tied to specific code.
 | Layer Violations | 4 | 3 |
 | Domain Purity | 5 | 2 |
 | Error Handling | 3 | 3 |
-| Money Handling | 3 | 2 |
+| Money Handling | 4 | 3 |
 | Testability | 2 | 1 |
 | Data Consistency | 5 | 2 |
-| **Total** | **23** | **14** |
+| **Total** | **24** | **15** |
 
-The redesign in this repository addresses every CRITICAL above:
-aggregate with private fields and events (6–10), ports + adapters
-(2–5, 17–18), mutations + committer for atomicity (19), transactional
-outbox with fixed refund amounts and idempotency keys (13, 19, 20),
-int64 cents with clamped, explicitly-rounded pro-rata math (14–16), and
-an injected clock (9, 18).
+How the redesign in this repository responds:
+
+- aggregate with private fields, guarded invariants and recorded events
+  (6–10);
+- ports + adapters with typed failures — provider outage is
+  distinguishable from "customer invalid" (2–5, 11);
+- `ErrSubscriptionNotFound` on load, optimistic locking with a
+  `RowsAffected` check — no silent success on missing rows (12);
+- mutations + committer: the state change and its outbox event commit in
+  one transaction (13, 20);
+- int64 cents with clamped, explicitly rounded pro-rata math and a named
+  period constant (14–16);
+- interfaces + injected clock and id generation make the Q4 tests
+  writable and exact (18, 19);
+- refund idempotency key, amount fixed at cancellation time (21, refund
+  half);
+- explicit column lists and an enforced HTTP timeout (23, 24);
+- CI gates gofmt / vet / build / race-enabled tests (1).
+
+Identified but deliberately **not** implemented here, documented at
+their seams: create-path idempotency (21, create half — the token
+source and uniqueness rule are product decisions), server-side price
+resolution (17 — belongs to plan management), and closing the TOCTOU
+window fully (22 — needs provider-side reserve/confirm support).

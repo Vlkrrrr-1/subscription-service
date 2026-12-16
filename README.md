@@ -1,7 +1,7 @@
 # Subscription Service — Senior Backend Assessment (Task 2)
 
 A Subscription Management bounded context in Go: review of the broken
-implementation ([REVIEW.md](REVIEW.md), 23 issues), the redesigned
+implementation ([REVIEW.md](REVIEW.md), 24 issues), the redesigned
 architecture (this repo), and the design Q&A ([ANSWERS.md](ANSWERS.md)).
 
 ```
@@ -33,6 +33,7 @@ graph LR
     UC --> DM
     CT --> DM
     REPO --> CT
+    REPO --> DM
     AD --> CT
 ```
 
@@ -78,9 +79,9 @@ sequenceDiagram
     DP->>DB: mark processed / dead-letter + alert
 ```
 
-The dispatcher itself is deliberately **not implemented** — its design
-(retry schedule, dead-lettering, idempotency) is specified in ANSWERS.md
-Q2; building a polling worker adds no signal to this assessment.
+The dispatcher itself is deliberately **not implemented**: the polling
+loop is mechanical, while the part that matters — retry schedule,
+dead-lettering, idempotency — is specified in ANSWERS.md Q2.
 
 ## Money and time
 
@@ -96,18 +97,20 @@ Q2; building a polling worker adds no signal to this assessment.
 ## Running
 
 ```bash
-go test ./... -count=1   # all unit tests, no DB or network needed
+go test ./... -count=1 -race   # all unit tests, no DB or network needed
 go vet ./... && gofmt -l .
 ```
 
-CI runs the same on every push.
+CI runs the same checks plus a build step on every pull request and
+every push to main.
 
 ## Deliberately out of scope
 
 | Not here | Why |
 |---|---|
 | HTTP server / router / OpenAPI | the task is the bounded context; use cases are the public surface, transport is a thin consumer |
-| outbox dispatcher implementation | design specified in ANSWERS Q2; a polling loop adds bulk, not signal |
+| outbox dispatcher implementation | the loop is mechanical; its retry/dead-letter/idempotency policy is specified in ANSWERS Q2 |
+| create-path idempotency token | identified in REVIEW Issue 21; the token source and uniqueness rule are product decisions, flagged rather than guessed |
 | DI framework / docker-compose | wiring is a composition-root concern; nothing here needs a container to be understood |
-| plan management, real billing periods | the period belongs to the plan's context; the fixed 30-day simplification is documented at its single definition site |
+| plan management, real billing periods, server-side price resolution | the plan's context owns period and price (REVIEW Issues 16–17); the fixed 30-day simplification is documented at its single definition site |
 | multi-currency | `Money` is minor units; currency would arrive with the plan, conversion logic belongs elsewhere |

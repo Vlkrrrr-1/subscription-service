@@ -60,9 +60,9 @@ Consequences:
 **Status:** stays **CANCELLED**. The customer's decision was accepted
 and is final; whether a downstream provider is up cannot change that.
 Un-cancelling (or blocking cancellation) because a refund pipe is down
-would hold the customer's intent hostage to our infrastructure — and a
-rollback after the customer was told "cancelled" is a worse lie than a
-delayed refund. The obligation to pay is already durable in the outbox,
+would hold the customer's intent hostage to our infrastructure — and
+reverting a cancellation the customer was already told about is a worse
+failure than a delayed refund. The obligation to pay is already durable in the outbox,
 committed in the same transaction as the status.
 
 **Retry: yes — but by the outbox dispatcher, never in the request
@@ -84,10 +84,10 @@ state (`attempts` exceeded, still unprocessed), which:
 3. stays idempotent — once the provider recovers, replaying the
    dead-lettered event is safe because of the key.
 
-"Retry 3 times and log it" — the reflexive answer — quietly converts
-customer money into a grep exercise. The number of retries is tunable;
-the invariant is: **a refund obligation is never dropped, only delivered
-or escalated.**
+"Retry 3 times and log it" — the reflexive answer — silently drops
+customer money into a log file. The number of retries is tunable; the
+invariant is: **a refund obligation is never dropped, only delivered or
+escalated.**
 
 ## Q3 — The two problems in the refund math
 
@@ -106,8 +106,11 @@ of ambient global state — inside a money calculation:
 - a retry recomputes a *different* amount than the original attempt —
   combined with the missing idempotency this creates mismatched
   duplicate refunds;
-- it silently depends on server timezone configuration for `StartDate`
-  comparisons.
+- and while `time.Since` itself is instant-based, the pattern invites a
+  timezone bug one step away: store `start_date` without zone info
+  (TIMESTAMP instead of TIMESTAMPTZ) and the recomputed duration shifts
+  with server TZ config — the redesign closes the class with TIMESTAMPTZ
+  in the schema and UTC normalization in the domain.
 Time must enter as a value: the use case reads an injected `Clock` once
 and passes `now` into the domain.
 
@@ -120,8 +123,8 @@ failures with a real bank. Additionally, this exact formula goes
 **negative** for `daysUsed > 30` — a cancellation can *charge* the
 customer.
 
-**Rewrite (int64 cents + injected clock)** — this is the actual
-implementation from `domain/subscription.go`:
+**Rewrite (int64 cents + injected clock)** — the implementation from
+`domain/subscription.go` (doc comments condensed here for brevity):
 
 ```go
 // Money is a monetary amount in integer minor units (cents).
@@ -199,8 +202,9 @@ outbox event created
          the amount is FIXED in the event; "outbox event created" is
          asserted on the event mutation, NOT on any HTTP call happening
 
-(+ failure propagation: repo not-found and committer error both surface
- wrapped, with zero side effects)
+(+ failure propagation: repo not-found surfaces wrapped with zero side
+ effects asserted; a committer failure surfaces wrapped — the rollback
+ itself is asserted at the committer's own tests in repo/committer_test.go)
 ```
 
 The domain math itself is covered separately by table tests in
