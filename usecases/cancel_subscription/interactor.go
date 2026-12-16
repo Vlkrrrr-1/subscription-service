@@ -30,12 +30,16 @@ type Response struct {
 	RefundCents    domain.Money
 }
 
+// Interactor orchestrates cancellation over the contracts ports. Note
+// the absence of a BillingClient dependency — refund delivery is the
+// outbox dispatcher's job, not this use case's.
 type Interactor struct {
 	repo      contracts.SubscriptionRepository
 	committer contracts.Committer
 	clock     contracts.Clock
 }
 
+// New wires the interactor's ports.
 func New(
 	repo contracts.SubscriptionRepository,
 	committer contracts.Committer,
@@ -44,6 +48,9 @@ func New(
 	return &Interactor{repo: repo, committer: committer, clock: clock}
 }
 
+// Execute loads the aggregate, cancels it (the domain fixes the refund
+// and records the event) and commits the status change atomically with
+// the outbox record.
 func (i *Interactor) Execute(ctx context.Context, req Request) (Response, error) {
 	sub, err := i.repo.GetByID(ctx, req.SubscriptionID)
 	if err != nil {

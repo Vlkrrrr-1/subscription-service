@@ -40,6 +40,8 @@ type Response struct {
 	Status         domain.Status
 }
 
+// Interactor orchestrates subscription creation over the contracts
+// ports.
 type Interactor struct {
 	repo      contracts.SubscriptionRepository
 	billing   contracts.BillingClient
@@ -48,6 +50,7 @@ type Interactor struct {
 	ids       contracts.IDGenerator
 }
 
+// New wires the interactor's ports.
 func New(
 	repo contracts.SubscriptionRepository,
 	billing contracts.BillingClient,
@@ -58,6 +61,9 @@ func New(
 	return &Interactor{repo: repo, billing: billing, committer: committer, clock: clock, ids: ids}
 }
 
+// Execute validates the customer, builds the aggregate and commits its
+// insert together with the recorded SubscriptionCreatedEvent in one
+// transaction.
 func (i *Interactor) Execute(ctx context.Context, req Request) (Response, error) {
 	valid, err := i.billing.ValidateCustomer(ctx, req.CustomerID)
 	if err != nil {
